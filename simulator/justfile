@@ -1,0 +1,17 @@
+# Do not inherit a workspace from a parent directory.
+export GOWORK := "off"
+
+check:
+    go mod tidy
+    go vet ./...
+
+test: check
+    go test -count=1 ./...
+    GOFLAGS=-race go test -race -count=1 ./...
+
+# Build once on the target HPC architecture before submitting array tasks.
+build:
+    CGO_ENABLED=0 go build -o bin/npmp-bio .
+
+simulate topologies="1" samples="100" output="results/go-simulate" seed="0" workers="1":
+    go run . --topologies {{topologies}} --samples {{samples}} --output "{{output}}" --seed {{seed}} --workers {{workers}}
