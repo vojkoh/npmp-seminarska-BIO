@@ -1,14 +1,16 @@
-package tests
+package integration
 
 import (
 	"bytes"
 	"fmt"
 	"maps"
-	"npmp-bio/bio"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
+
+	"npmp-bio/bio"
 )
 
 func fileBytes(t *testing.T, path string) []byte {
@@ -33,7 +35,7 @@ func TestParallelAndFragmentedEquivalence(t *testing.T) {
 		if err := bio.Run(parallel, simOpts, 42, bio.ExecutionOptions{Workers: workers, Frags: 1}); err != nil {
 			t.Fatal(err)
 		}
-		for _, file := range []string{"parameters.csv", "summary.yaml"} {
+		for _, file := range []string{"parameters.csv", "summary.yaml", "examples.yaml"} {
 			if !bytes.Equal(fileBytes(t, filepath.Join(serial, file)), fileBytes(t, filepath.Join(parallel, file))) {
 				t.Fatalf("%s differs with %d workers", file, workers)
 			}
@@ -44,7 +46,9 @@ func TestParallelAndFragmentedEquivalence(t *testing.T) {
 		t.Fatal("serial run has incorrect pair or topology count")
 	}
 	selected := slices.Sorted(maps.Keys(serialSummary.PerTopology))
-	for _, frags := range []int{1, 2, 5, total + 3} {
+	// Single-pair fragments provide the candidates before any outcomes are deduplicated.
+	singlePairs := make([]savedPair, total)
+	for _, frags := range []int{total + 3, 1, 2, 5} {
 		for frag := 0; frag < frags; frag++ {
 			output := filepath.Join(base, fmt.Sprintf("frags-%d-%d", frags, frag))
 			if err := bio.Run(output, simOpts, 42, bio.ExecutionOptions{Workers: 3, Frags: frags, FragID: frag}); err != nil {
@@ -65,7 +69,34 @@ func TestParallelAndFragmentedEquivalence(t *testing.T) {
 			}
 			checkRuleTotals(t, summary.Rules, pairs)
 			for topologyID, count := range want {
-				checkRuleTotals(t, summary.PerTopology[topologyID], count)
+				checkTopologyTotals(t, summary.PerTopology[topologyID], count)
+			}
+			examples := readExamples(t, output)
+			if frags > total {
+				if len(examples) != int(pairs) {
+					t.Fatalf("single-pair fragment %d has %d examples for %d pairs", frag, len(examples), pairs)
+				}
+				if pairs == 1 {
+					p := examples[0]
+					if p.TopologyID != selected[frag/simOpts.ParameterSets] || p.SampleID != frag%simOpts.ParameterSets {
+						t.Fatalf("fragment %d has unexpected example IDs %d/%d", frag, p.TopologyID, p.SampleID)
+					}
+					singlePairs[frag] = p
+				}
+				continue
+			}
+			wantExamples := make([]savedPair, 0)
+			seen := make(map[[2]string]bool)
+			for ordinal := frag; ordinal < total; ordinal += frags {
+				p := singlePairs[ordinal]
+				key := p.outcomes()
+				if !seen[key] {
+					wantExamples = append(wantExamples, p)
+					seen[key] = true
+				}
+			}
+			if !reflect.DeepEqual(examples, wantExamples) {
+				t.Fatalf("fragment %d/%d retained the wrong examples", frag, frags)
 			}
 		}
 	}
@@ -84,12 +115,6 @@ func TestExecutionValidation(t *testing.T) {
 		}
 		if _, err := os.Stat(output); !os.IsNotExist(err) {
 			t.Fatal("created output for invalid options")
-		}
-	}
-	for _, flags := range [][]string{{"--workers", "0"}, {"--frags", "0"}, {"--frag-id", "1"}} {
-		var stdout, stderr bytes.Buffer
-		if runCLI(t, flags, &stdout, &stderr) != 2 {
-			t.Fatal(flags)
 		}
 	}
 }

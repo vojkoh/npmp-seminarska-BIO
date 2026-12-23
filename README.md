@@ -13,8 +13,6 @@ go build -o bin/npmp-bio .
 
 This runs the simulator such that one topology is used and 100 different random samples are tested on it.
 
-Running the simulator produces a `summary.yaml` file described in [OUTPUT_SHAPE.md](OUTPUT_SHAPE.md)
+Running the simulator produces `summary.yaml`, `examples.yaml` and `parameters.csv` files described in [OUTPUT_SHAPE.md](OUTPUT_SHAPE.md)
 
 ## Post-processing
-
-

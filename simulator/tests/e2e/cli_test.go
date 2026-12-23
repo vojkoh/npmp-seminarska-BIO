@@ -1,4 +1,4 @@
-package tests
+package e2e
 
 import (
 	"bytes"
@@ -13,7 +13,7 @@ import (
 
 var executable string
 
-// Build the real CLI once for all integration tests.
+// Build the real CLI once for the end-to-end suite.
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "npmp-bio-tests-")
 	if err != nil {
@@ -21,7 +21,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	executable = filepath.Join(dir, "npmp-bio")
-	cmd := exec.Command("go", "build", "-o", executable, "..")
+	cmd := exec.Command("go", "build", "-o", executable, "../..")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	code := 1
 	if err := cmd.Run(); err != nil {
@@ -62,6 +62,12 @@ func TestCLIUsage(t *testing.T) {
 		{"removed pilot command", []string{"pilot"}, 2, "", "unexpected arguments"},
 		{"removed simulate command", []string{"simulate"}, 2, "", "unexpected arguments"},
 		{"unknown flag", []string{"--unknown"}, 2, "", "flag provided but not defined"},
+		{"negative seed", []string{"--seed", "-1"}, 2, "", "invalid value"},
+		{"zero samples", []string{"--samples", "0"}, 2, "", "positive number of parameter sets"},
+		{"zero workers", []string{"--workers", "0"}, 2, "", "workers must be positive"},
+		{"zero fragments", []string{"--frags", "0"}, 2, "", "frags must be positive"},
+		{"out-of-range fragment ID", []string{"--frag-id", "1"}, 2, "", "frag-id must be in [0, frags)"},
+		{"extra removed-command argument", []string{"count-topologies", "extra"}, 2, "", "unexpected arguments"},
 		{"invalid flag value", []string{"--samples", "bad"}, 2, "", "invalid value"},
 		{"missing flag value", []string{"--samples"}, 2, "", "flag needs an argument"},
 		{"unexpected argument", []string{"extra", "--samples", "1"}, 2, "", "unexpected arguments"},
@@ -92,7 +98,7 @@ func TestCLIFlags(t *testing.T) {
 	if stdout.String() != "Saved simulations to "+output+"\n" || stderr.Len() != 0 {
 		t.Fatalf("stdout: %s; stderr: %s", &stdout, &stderr)
 	}
-	for _, name := range []string{"parameters.csv", "summary.yaml"} {
+	for _, name := range []string{"examples.yaml", "parameters.csv", "summary.yaml"} {
 		if _, err := os.Stat(filepath.Join(output, name)); err != nil {
 			t.Fatal(err)
 		}

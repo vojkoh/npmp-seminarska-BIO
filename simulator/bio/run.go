@@ -52,6 +52,7 @@ func (opts ExecutionOptions) Validate() error {
 type runResult struct {
 	logic     Logic
 	rejection SimulationError
+	baseline  *baselineDiagnostics
 	class     string
 	distance  *float64
 	trace     []float64
@@ -66,7 +67,18 @@ type pairResult struct {
 
 var edgeNames = [...]string{"AA", "AB", "AC", "BA", "BB", "BC", "CA", "CB", "CC"}
 
-const timeCount = 101
+const (
+	timeStart = 0
+	timeStep  = 1
+	timeCount = 101
+)
+
+type baselineDiagnostics struct {
+	A                float64 `yaml:"A"`
+	B                float64 `yaml:"B"`
+	C                float64 `yaml:"C"`
+	MaxAbsDerivative float64 `yaml:"max_abs_derivative"`
+}
 
 // SimulationError is a rejected baseline or an unsuccessful solve.
 type SimulationError string
@@ -120,6 +132,11 @@ func writeParametersCSV(output string, parameterSets []Parameters, seed uint64) 
 
 // SimulateSingle returns the C response to a stimulus step using AND or OR regulation.
 func SimulateSingle(graph Topology, params Parameters, logic Logic) ([]float64, error) {
+	trace, _, err := simulateSingle(graph, params, logic)
+	return trace, err
+}
+
+func simulateSingle(graph Topology, params Parameters, logic Logic) ([]float64, *baselineDiagnostics, error) {
 	solve := func(initial State, stimulus float64, times []float64) ([][]float64, error) {
 		const failed = SimulationError("solver_failed")
 		end := times[len(times)-1]
@@ -149,32 +166,39 @@ func SimulateSingle(graph Topology, params Parameters, logic Logic) ([]float64, 
 	warmup := 40 * max(params.Tau[0], params.Tau[1], params.Tau[2])
 	baseline, err := solve(State{0.1, 0.1, 0.1}, baselineStimulus, []float64{warmup})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	state := State(baseline[0])
+	var maxAbsDerivative float64
 	for _, value := range derivatives(state, graph, params, logic, baselineStimulus) {
-		if math.Abs(value) > 1e-7 {
-			return nil, SimulationError("baseline_unsettled")
+		if magnitude := math.Abs(value); magnitude > maxAbsDerivative {
+			maxAbsDerivative = magnitude
 		}
+	}
+	reject := func(err error) ([]float64, *baselineDiagnostics, error) {
+		return nil, &baselineDiagnostics{state[0], state[1], state[2], maxAbsDerivative}, err
+	}
+	if maxAbsDerivative > 1e-7 {
+		return reject(SimulationError("baseline_unsettled"))
 	}
 	for _, value := range state {
 		if value <= 0.001 {
-			return nil, SimulationError("baseline_low")
+			return reject(SimulationError("baseline_low"))
 		}
 	}
 	times := make([]float64, timeCount)
 	for i := range times {
-		times[i] = float64(i)
+		times[i] = float64(timeStart + i*timeStep)
 	}
 	states, err := solve(state, 0.6, times)
 	if err != nil {
-		return nil, err
+		return reject(err)
 	}
 	trace := make([]float64, len(states))
 	for i, state := range states {
 		trace[i] = state[2]
 	}
-	return trace, nil
+	return trace, nil, nil
 }
 
 func simulatePair(topologyID, parameterSetID int, graph Topology, params Parameters, refs []Reference) pairResult {
@@ -182,11 +206,12 @@ func simulatePair(topologyID, parameterSetID int, graph Topology, params Paramet
 	for i, logic := range [...]Logic{AND, OR} {
 		run := &pair.runs[i]
 		run.logic = logic
-		trace, err := SimulateSingle(graph, params, logic)
+		trace, baseline, err := simulateSingle(graph, params, logic)
 		if err != nil {
 			if !errors.As(err, &run.rejection) {
 				return pairResult{err: fmt.Errorf("simulation: %w", err)}
 			}
+			run.baseline = baseline
 			continue
 		}
 		run.trace = trace
@@ -244,7 +269,7 @@ func simulate(graphs []Topology, selected []int, parameterSets []Parameters, ref
 	wg.Wait()
 }
 
-// Run writes a paired AND/OR analysis summary and parameters to a new output directory.
+// Run writes a paired AND/OR analysis summary, examples and parameters to a new output directory.
 func Run(output string, simOpts SimulationOptions, seed uint64, execOpts ExecutionOptions) error {
 	graphs := ReachableTopologies()
 
@@ -281,7 +306,10 @@ func Run(output string, simOpts SimulationOptions, seed uint64, execOpts Executi
 	if err != nil {
 		return err
 	}
-	if err := writeSummary(output, a); err != nil {
+	if err := writeYAML(output, "examples.yaml", a.examples.document()); err != nil {
+		return fmt.Errorf("write examples: %w", err)
+	}
+	if err := writeYAML(output, "summary.yaml", a); err != nil {
 		return fmt.Errorf("write summary: %w", err)
 	}
 	return nil

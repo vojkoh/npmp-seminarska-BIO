@@ -1,64 +1,52 @@
 # Simulator output format
 
-Each completed run or Slurm fragment writes `parameters.csv` and `summary.yaml`.
-Raw curves and per-simulation rows are not written.
+Each run or Slurm fragment writes three files. No per-simulation CSV is written.
 
 ## parameters.csv
 
-This file contains the settings (parameters) used for running the simulations.
+One row per shared parameter set, with a header and CRLF line endings:
 
-One comma-separated row per shared parameter set, with a header row and CRLF
-line endings. Sample IDs are zero-based. The columns are as follows: 
-
-- `sample_id` - parameter set ID
-- `seed` - seed for randomness
-- `tau_A`, `tau_B`, `tau_C` - node time constants
-- `K_XY` - edge threshold, source X to target Y
-- `n_XY` - edge Hill coefficient, source X to target Y
-
-Edge order for each parameter group: AA, AB, AC, BA, BB, BC, CA, CB, CC.
+- `sample_id` (zero-based), `seed`, and node time constants `tau_A`, `tau_B`, `tau_C`.
+- Edge thresholds `K_XY` and Hill coefficients `n_XY` (X → Y). Each group uses
+  edge order AA, AB, AC, BA, BB, BC, CA, CB, CC.
 
 ## summary.yaml
 
-The `sumarry.yaml` file contains simulation results. It consists of the following fields:
+- `total_pairs`: all processed pairs, including rejections.
+- `rules.AND` and `rules.OR`: each has `attempted`, `statuses`, `classes`, and
+  `unknown_counts`. Status keys are `ok`, `baseline_low`, `baseline_unsettled`,
+  and `solver_failed`. Classes (`FID01`–`FID20` and `unknown`) sum to `ok`.
+  `unknown_counts.flat` (skipped DTW) and `unknown_counts.dtw` (no close match)
+  sum to `classes.unknown`.
+- `paired_outcomes`: `both_succeeded`, `only_and_succeeded`, `only_or_succeeded`,
+  and `neither_succeeded`. They sum to `total_pairs` globally and to the pair
+  count per topology.
+- `transition_matrix`: sparse `counts` keyed by AND class (`row_rule`), then
+  OR class (`column_rule`). Counts sum to `both_succeeded`.
+- `per_topology`: keyed by zero-based reachable-topology ID, not selection
+  order. Each entry has `AND`, `OR`, `paired_outcomes`, and
+  `both_successful_classes` (AND and OR class maps, each summing to
+  `both_succeeded`). Fully rejected topologies are included.
 
-- `total_pairs` - Number of topology–sample pairs processed, including pairs with rejected runs
-- `rules` - Global counts for `AND` and `OR`
-- `paired_outcomes` - `both_succeeded`, `only_and_succeeded`, `only_or_succeeded`, and `neither_succeeded`
-- `transition_matrix` - Sparse `counts` for pairs where both rules succeeded. Outer keys are AND class labels (`row_rule`); inner keys are OR class labels (`column_rule`). Zero counts and empty rows are omitted.
-- `per_topology` - Map keyed by integer, zero-based reachable-topology ID (not the topology's position in the selected subset). Each value has `AND` and `OR` counts with the same fields as the global counts.
+Unknowns count as successes. Status, paired outcome, and unknown reason keys
+are always present. Class and transition maps omit zero counts and empty rows.
 
-Each rule has `attempted`, named `statuses` (`ok`, `baseline_low`,
-`baseline_unsettled`, `solver_failed`), and a sparse `classes` map keyed by
-`FID01` through `FID20` or `unknown`. A missing class means zero occurrences,
-and a rule with no successful runs has `classes: {}`. Only successful runs
-contribute to `classes`, so its sum equals `ok`. `unknown` is a successful
-classification, not a rejection. All four statuses are always present, even
-when they are zero.
+## examples.yaml
 
-The paired outcomes always appear and sum to `total_pairs`. The matrix counts
-sum to `both_succeeded`; if no pair succeeded under both rules, `counts` is
-`{}`. A fully rejected topology still appears, with `classes: {}` for both rules.
-
-For example, one rule's counts might look like this:
-
-```yaml
-attempted: 4
-statuses:
-  ok: 4
-  baseline_low: 0
-  baseline_unsettled: 0
-  solver_failed: 0
-classes:
-  FID02: 1
-  unknown: 3
-```
+- `time`: `start: 0`, `step: 1`, `points: 101`.
+- `examples`: pairs with `topology_id`, `sample_id`, `AND`, and `OR`. Look up
+  the shared parameters by `sample_id` in `parameters.csv`.
+- Success: `status: ok`, `class`, and all 101 raw C concentrations in `trace`.
+  Unknowns add `unknown_reason: flat` or `dtw`. The scaled `dtw` distance is
+  included only when measured.
+- Rejection: `status` and, when available, `baseline` with final `A`, `B`, `C`,
+  and `max_abs_derivative`. No trace or class.
+- At most 625 pairs: one per ordered AND → OR combination of the 20 FIDs,
+  `unknown_flat`, `unknown_dtw`, and the three rejection statuses. The lowest
+  topology ID wins, then the lowest sample ID. Output uses that same ID order.
 
 ## Fragments
 
-- Parameter files are identical; keep one copy.
-- Counts describe only the pairs assigned to that fragment. An empty fragment
-  has zero counts and `per_topology: {}`.
-- A topology may occur in multiple fragments. A fragment's observed classes
-  are not the full repertoire; this simulator does not merge fragments.
-- Check all fragment exit codes before analysis.
+Parameter files are identical across fragments. Counts and examples are local
+to each fragment; there is no merging. Empty fragments have zero counts,
+`per_topology: {}`, and `examples: []`.
