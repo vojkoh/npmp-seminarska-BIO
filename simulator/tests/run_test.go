@@ -1,32 +1,103 @@
 package tests
 
 import (
-	"npmp-bio/bio"
+	"bytes"
 	"path/filepath"
-	"strconv"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 )
 
-func TestRunOrdersPairs(t *testing.T) {
-	output := filepath.Join(t.TempDir(), "run")
-	simOpts := bio.SimulationOptions{Topologies: 1, ParameterSets: 10}
-	execOpts := bio.ExecutionOptions{Workers: 4, Frags: 1}
-	if err := bio.Run(output, simOpts, 42, execOpts); err != nil {
+type ruleSummary struct {
+	Attempted uint64
+	Statuses  map[string]uint64
+	Classes   map[string]uint64
+}
+
+type transitionSummary struct {
+	RowRule    string `yaml:"row_rule"`
+	ColumnRule string `yaml:"column_rule"`
+	Counts     map[string]map[string]uint64
+}
+
+type runSummary struct {
+	TotalPairs       uint64 `yaml:"total_pairs"`
+	Rules            map[string]ruleSummary
+	PairedOutcomes   map[string]uint64              `yaml:"paired_outcomes"`
+	TransitionMatrix transitionSummary              `yaml:"transition_matrix"`
+	PerTopology      map[int]map[string]ruleSummary `yaml:"per_topology"`
+}
+
+func readSummary(t *testing.T, output string) runSummary {
+	t.Helper()
+	var summary runSummary
+	decoder := yaml.NewDecoder(bytes.NewReader(fileBytes(t, filepath.Join(output, "summary.yaml"))))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&summary); err != nil {
 		t.Fatal(err)
 	}
-	rows := readCSV(t, filepath.Join(output, "runs.csv"))
-	if len(rows) != 1+2*simOpts.ParameterSets {
-		t.Fatalf("got %d rows, want %d", len(rows), 1+2*simOpts.ParameterSets)
+	if len(summary.PairedOutcomes) != 4 {
+		t.Fatalf("expected four paired outcomes, got %v", summary.PairedOutcomes)
 	}
-	for id := 0; id < simOpts.ParameterSets; id++ {
-		for i, logic := range []string{"AND", "OR"} {
-			row := rows[1+2*id+i]
-			if row[1] != strconv.Itoa(id) || row[11] != logic {
-				t.Fatalf("sample %d %s: got sample %q, logic %q", id, logic, row[1], row[11])
+	var pairs uint64
+	for _, key := range []string{"both_succeeded", "only_and_succeeded", "only_or_succeeded", "neither_succeeded"} {
+		count, ok := summary.PairedOutcomes[key]
+		if !ok {
+			t.Fatalf("missing paired outcome %s", key)
+		}
+		pairs += count
+	}
+	if pairs != summary.TotalPairs {
+		t.Fatalf("paired outcomes sum to %d, want %d", pairs, summary.TotalPairs)
+	}
+	matrix := summary.TransitionMatrix
+	if matrix.RowRule != "AND" || matrix.ColumnRule != "OR" || matrix.Counts == nil {
+		t.Fatalf("invalid transition matrix: %+v", matrix)
+	}
+	var transitions uint64
+	for and, row := range matrix.Counts {
+		if len(row) == 0 {
+			t.Fatalf("empty transition row for %s", and)
+		}
+		for or, count := range row {
+			if count == 0 {
+				t.Fatalf("zero transition count for %s to %s", and, or)
 			}
-			if row[12] == "" {
-				t.Fatalf("sample %d %s has no status", id, logic)
+			transitions += count
+		}
+	}
+	if transitions != summary.PairedOutcomes["both_succeeded"] {
+		t.Fatalf("transition counts sum to %d, want %d", transitions, summary.PairedOutcomes["both_succeeded"])
+	}
+	return summary
+}
+
+func checkRuleTotals(t *testing.T, rules map[string]ruleSummary, want uint64) {
+	t.Helper()
+	if len(rules) != 2 {
+		t.Fatalf("expected two rules, got %v", rules)
+	}
+	for _, logic := range []string{"AND", "OR"} {
+		r := rules[logic]
+		if r.Attempted != want || len(r.Statuses) != 4 || r.Classes == nil {
+			t.Fatalf("%s: expected %d attempts, 4 statuses and a class map; got %+v", logic, want, r)
+		}
+		var statuses, classes uint64
+		for _, key := range []string{"ok", "baseline_low", "baseline_unsettled", "solver_failed"} {
+			count, ok := r.Statuses[key]
+			if !ok {
+				t.Fatalf("%s: missing status %s", logic, key)
 			}
+			statuses += count
+		}
+		for label, count := range r.Classes {
+			if count == 0 {
+				t.Fatalf("%s: zero count for class %s", logic, label)
+			}
+			classes += count
+		}
+		if statuses != want || classes != r.Statuses["ok"] {
+			t.Fatalf("%s: counts do not reconcile: %+v", logic, r)
 		}
 	}
 }

@@ -158,7 +158,7 @@ func readCSV(t *testing.T, path string) [][]string {
 	return rows
 }
 
-func TestPairedCSV(t *testing.T) {
+func TestRunOutput(t *testing.T) {
 	simOpts := bio.SimulationOptions{Topologies: 2, ParameterSets: 2}
 	execOpts := bio.ExecutionOptions{Workers: 1, Frags: 1}
 	output := filepath.Join(t.TempDir(), "nested", "run")
@@ -166,23 +166,23 @@ func TestPairedCSV(t *testing.T) {
 		t.Fatal(err)
 	}
 	parameters := readCSV(t, filepath.Join(output, "parameters.csv"))
-	rows := readCSV(t, filepath.Join(output, "runs.csv"))
-	if len(parameters) != 3 || len(parameters[0]) != 23 || len(rows) != 9 || len(rows[0]) != 116 {
-		t.Fatal("CSV dimensions")
+	if len(parameters) != 3 || len(parameters[0]) != 23 {
+		t.Fatal("parameter CSV dimensions")
 	}
-	if rows[0][2] != "AA" || rows[0][10] != "CC" || rows[0][115] != "C_100" {
-		t.Fatal(rows[0])
+	entries, err := os.ReadDir(output)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for i := 1; i < len(rows); i += 2 {
-		a, b := rows[i], rows[i+1]
-		if !reflect.DeepEqual(a[:11], b[:11]) || a[11] != "AND" || b[11] != "OR" {
-			t.Fatal("not paired")
-		}
+	if len(entries) != 2 || entries[0].Name() != "parameters.csv" || entries[1].Name() != "summary.yaml" {
+		t.Fatalf("unexpected output files: %v", entries)
 	}
-	for _, row := range rows[1:] {
-		if (row[115] != "") != (row[12] == "ok") || (row[13] != "") != (row[12] == "ok") {
-			t.Fatal("status/trace mismatch")
-		}
+	summary := readSummary(t, output)
+	if summary.TotalPairs != 4 || len(summary.PerTopology) != 2 {
+		t.Fatal("unexpected number of pairs or topologies")
+	}
+	checkRuleTotals(t, summary.Rules, 4)
+	for _, rules := range summary.PerTopology {
+		checkRuleTotals(t, rules, 2)
 	}
 	if err := bio.Run(output, simOpts, 42, execOpts); err == nil {
 		t.Fatal("overwrote output")
@@ -199,13 +199,6 @@ func TestPairedCSV(t *testing.T) {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatal("created invalid output")
 		}
-	}
-	other := filepath.Join(t.TempDir(), "run")
-	if err := bio.Run(other, simOpts, 42, execOpts); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(rows, readCSV(t, filepath.Join(other, "runs.csv"))) {
-		t.Fatal("runs not reproducible")
 	}
 }
 

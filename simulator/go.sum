@@ -1,4 +1,6 @@
 github.com/cuber-it/go-ode v1.0.0 h1:17W6dqz6GSCUWRt+0z/LKvAwbC6p7uY8buo0ZyXH37s=
 github.com/cuber-it/go-ode v1.0.0/go.mod h1:OeJ3MXkS8WszluVtG4Uqyv3aDARnWqcSDLGVJHnIO/8=
+go.yaml.in/yaml/v3 v3.0.5 h1:N6y/pJk8buWs9NY5ERU2HSMfm+IuD/OtfdAnq6kESPw=
+go.yaml.in/yaml/v3 v3.0.5/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
 gonum.org/v1/gonum v0.17.0 h1:VbpOemQlsSMrYmn7T2OUvQ4dqxQXU+ouZFQsZOx50z4=
 gonum.org/v1/gonum v0.17.0/go.mod h1:El3tOrEuMpv2UdMrbNlKEh9vd86bmQ6vqIcDwxEOc1E=

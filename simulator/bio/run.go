@@ -118,61 +118,6 @@ func writeParametersCSV(output string, parameterSets []Parameters, seed uint64) 
 	return nil
 }
 
-func writeRunsCSV(output string, simulationResults <-chan pairResult) (err error) {
-	f, err := os.Create(filepath.Join(output, "runs.csv"))
-	if err != nil {
-		return err
-	}
-	w := csv.NewWriter(f)
-	w.UseCRLF = true
-	defer func() {
-		w.Flush()
-		err = errors.Join(err, w.Error(), f.Close())
-	}()
-
-	header := append([]string{"topology_id", "sample_id"}, edgeNames[:]...)
-	header = append(header, "logic", "status", "response_class", "dtw")
-	for t := 0; t < timeCount; t++ {
-		header = append(header, fmt.Sprintf("C_%d", t))
-	}
-	if err := w.Write(header); err != nil {
-		return err
-	}
-
-	key := make([]string, 0, len(header))
-	for pair := range simulationResults {
-		if pair.err != nil {
-			return pair.err
-		}
-		key = append(key[:0], strconv.Itoa(pair.topologyID), strconv.Itoa(pair.parameterSetID))
-		for _, edges := range pair.graph {
-			for _, edge := range edges {
-				key = append(key, strconv.Itoa(edge))
-			}
-		}
-		for _, run := range pair.runs {
-			row := append(key, run.logic.String())
-			if run.rejection != "" {
-				row = append(row, string(run.rejection))
-				row = append(row, make([]string, 2+timeCount)...)
-			} else {
-				distance := ""
-				if run.distance != nil {
-					distance = number(*run.distance)
-				}
-				row = append(row, "ok", run.class, distance)
-				for _, x := range run.trace {
-					row = append(row, number(x))
-				}
-			}
-			if err := w.Write(row); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
 // SimulateSingle returns the C response to a stimulus step using AND or OR regulation.
 func SimulateSingle(graph Topology, params Parameters, logic Logic) ([]float64, error) {
 	solve := func(initial State, stimulus float64, times []float64) ([][]float64, error) {
@@ -299,7 +244,7 @@ func simulate(graphs []Topology, selected []int, parameterSets []Parameters, ref
 	wg.Wait()
 }
 
-// Run writes paired AND/OR simulations and parameters to a new output directory.
+// Run writes a paired AND/OR analysis summary and parameters to a new output directory.
 func Run(output string, simOpts SimulationOptions, seed uint64, execOpts ExecutionOptions) error {
 	graphs := ReachableTopologies()
 
@@ -332,12 +277,12 @@ func Run(output string, simOpts SimulationOptions, seed uint64, execOpts Executi
 
 	simulationResults := make(chan pairResult)
 	go simulate(graphs, selected, parameterSets, refs, execOpts, simulationResults)
-	if err := writeRunsCSV(output, simulationResults); err != nil {
-		// Let the simulation goroutine finish if the writer exits early.
-		for range simulationResults {
-		}
+	a, err := consumePairs(simulationResults)
+	if err != nil {
 		return err
 	}
-
+	if err := writeSummary(output, a); err != nil {
+		return fmt.Errorf("write summary: %w", err)
+	}
 	return nil
 }

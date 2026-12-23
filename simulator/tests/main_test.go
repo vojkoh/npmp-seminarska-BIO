@@ -92,7 +92,7 @@ func TestCLIFlags(t *testing.T) {
 	if stdout.String() != "Saved simulations to "+output+"\n" || stderr.Len() != 0 {
 		t.Fatalf("stdout: %s; stderr: %s", &stdout, &stderr)
 	}
-	for _, name := range []string{"parameters.csv", "runs.csv"} {
+	for _, name := range []string{"parameters.csv", "summary.yaml"} {
 		if _, err := os.Stat(filepath.Join(output, name)); err != nil {
 			t.Fatal(err)
 		}

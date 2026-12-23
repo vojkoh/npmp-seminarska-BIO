@@ -3,11 +3,11 @@ package tests
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"npmp-bio/bio"
 	"os"
 	"path/filepath"
-	"reflect"
-	"strings"
+	"slices"
 	"testing"
 )
 
@@ -33,18 +33,18 @@ func TestParallelAndFragmentedEquivalence(t *testing.T) {
 		if err := bio.Run(parallel, simOpts, 42, bio.ExecutionOptions{Workers: workers, Frags: 1}); err != nil {
 			t.Fatal(err)
 		}
-		for _, file := range []string{"parameters.csv", "runs.csv"} {
+		for _, file := range []string{"parameters.csv", "summary.yaml"} {
 			if !bytes.Equal(fileBytes(t, filepath.Join(serial, file)), fileBytes(t, filepath.Join(parallel, file))) {
 				t.Fatalf("%s differs with %d workers", file, workers)
 			}
 		}
 	}
-	serialRows := readCSV(t, filepath.Join(serial, "runs.csv"))
-	if len(serialRows) != 1+2*total {
-		t.Fatalf("got %d serial rows, want %d", len(serialRows), 1+2*total)
+	serialSummary := readSummary(t, serial)
+	if serialSummary.TotalPairs != uint64(total) || len(serialSummary.PerTopology) != simOpts.Topologies {
+		t.Fatal("serial run has incorrect pair or topology count")
 	}
+	selected := slices.Sorted(maps.Keys(serialSummary.PerTopology))
 	for _, frags := range []int{1, 2, 5, total + 3} {
-		seen := make(map[string]bool)
 		for frag := 0; frag < frags; frag++ {
 			output := filepath.Join(base, fmt.Sprintf("frags-%d-%d", frags, frag))
 			if err := bio.Run(output, simOpts, 42, bio.ExecutionOptions{Workers: 3, Frags: frags, FragID: frag}); err != nil {
@@ -53,27 +53,20 @@ func TestParallelAndFragmentedEquivalence(t *testing.T) {
 			if !bytes.Equal(fileBytes(t, filepath.Join(serial, "parameters.csv")), fileBytes(t, filepath.Join(output, "parameters.csv"))) {
 				t.Fatal("parameters differ across fragments")
 			}
-			rows := readCSV(t, filepath.Join(output, "runs.csv"))
-			if !reflect.DeepEqual(rows[0], serialRows[0]) {
-				t.Fatal("header mismatch")
-			}
-			want := [][]string{serialRows[0]}
+			summary := readSummary(t, output)
+			want := make(map[int]uint64)
+			var pairs uint64
 			for pair := frag; pair < total; pair += frags {
-				want = append(want, serialRows[1+2*pair], serialRows[2+2*pair])
+				want[selected[pair/simOpts.ParameterSets]]++
+				pairs++
 			}
-			if !reflect.DeepEqual(rows, want) {
-				t.Fatalf("frag %d/%d mismatch", frag, frags)
+			if summary.TotalPairs != pairs || summary.PerTopology == nil || len(summary.PerTopology) != len(want) {
+				t.Fatalf("frag %d/%d: expected %d pairs across %d topologies", frag, frags, pairs, len(want))
 			}
-			for _, row := range rows[1:] {
-				key := strings.Join(row[:2], "/") + "/" + row[11]
-				if seen[key] {
-					t.Fatal("duplicate row", key)
-				}
-				seen[key] = true
+			checkRuleTotals(t, summary.Rules, pairs)
+			for topologyID, count := range want {
+				checkRuleTotals(t, summary.PerTopology[topologyID], count)
 			}
-		}
-		if len(seen) != len(serialRows)-1 {
-			t.Fatal("missing rows", frags)
 		}
 	}
 }
