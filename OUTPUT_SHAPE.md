@@ -47,6 +47,36 @@ are always present. Class and transition maps omit zero counts and empty rows.
 
 ## Fragments
 
-Parameter files are identical across fragments. Counts and examples are local
-to each fragment; there is no merging. Empty fragments have zero counts,
+Parameter files are identical across fragments. Counts and examples written
+by the simulator are local to each fragment. Empty fragments have zero counts,
 `per_topology: {}`, and `examples: []`.
+
+## Merges
+
+The [separate merger](README.md#merge-one-experiment) writes the same three
+files and one additional `merge.yaml` in each partial and final directory:
+
+```yaml
+version: 1
+experiment:
+  topologies: 6
+  samples: 11
+  seed: 42
+  frags: 7
+coverage:
+  first: 4
+  end: 7
+parameters_sha256: 3c32f5c46d059337aa1a93bc43fe6d3f5a8b1a9894b44a46e228e49ea2508d29
+```
+
+Coverage is the half-open interval of **original** task IDs `[first, end)`;
+this partial covers 4, 5 and 6. A complete result covers `[0, frags)`. The
+digest covers the exact bytes of the shared parameter file. A partial carries
+a hard link, so its inputs need not be reopened by a later level.
+
+Pair ordinal `k` belongs to fragment `k % frags`. Its topology is at position
+`k / samples` (integer division) in the seeded, sorted topology selection and
+its sample ID is `k % samples`. Merging adds every count, including repeated
+topology IDs. Absent sparse entries contribute zero. There are no percentages
+or sets to combine. The minimum pair ID per ordered category is independent of
+grouping, so retaining only the winning whole pairs at each level suffices.

@@ -1,13 +1,10 @@
 package bio
 
 import (
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 
-	"go.yaml.in/yaml/v3"
+	"npmp-bio/internal/resultyaml"
 )
 
 var classLabels = [...]string{
@@ -238,18 +235,12 @@ func consumePairs(results <-chan pairResult) (*analysis, error) {
 	return a, nil
 }
 
-func writeYAML(output, name string, value any) error {
-	// Publish the final name only once the complete document has been written.
-	f, err := os.CreateTemp(output, "."+name+"-*")
-	if err != nil {
-		return err
+func (a *analysis) write(output string) error {
+	if err := resultyaml.Write(output, "examples.yaml", a.examples.document()); err != nil {
+		return fmt.Errorf("write examples: %w", err)
 	}
-	defer os.Remove(f.Name())
-	encoder := yaml.NewEncoder(f)
-	encoder.SetIndent(2)
-	encodeErr := encoder.Encode(value)
-	if err := errors.Join(encodeErr, encoder.Close(), f.Close()); err != nil {
-		return err
+	if err := resultyaml.Write(output, "summary.yaml", a); err != nil {
+		return fmt.Errorf("write summary: %w", err)
 	}
-	return os.Rename(f.Name(), filepath.Join(output, name))
+	return nil
 }

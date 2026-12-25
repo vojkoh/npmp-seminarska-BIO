@@ -87,6 +87,17 @@ func (e SimulationError) Error() string { return string(e) }
 
 func number(x float64) string { return strconv.FormatFloat(x, 'g', -1, 64) }
 
+// ParameterHeader returns the shared sample table's columns in writer order.
+func ParameterHeader() []string {
+	header := []string{"sample_id", "seed", "tau_A", "tau_B", "tau_C"}
+	for _, prefix := range []string{"K_", "n_"} {
+		for _, edge := range edgeNames {
+			header = append(header, prefix+edge)
+		}
+	}
+	return header
+}
+
 func writeParametersCSV(output string, parameterSets []Parameters, seed uint64) (err error) {
 	f, err := os.Create(filepath.Join(output, "parameters.csv"))
 	if err != nil {
@@ -99,13 +110,7 @@ func writeParametersCSV(output string, parameterSets []Parameters, seed uint64) 
 		err = errors.Join(err, w.Error(), f.Close())
 	}()
 
-	header := []string{"sample_id", "seed", "tau_A", "tau_B", "tau_C"}
-	for _, prefix := range []string{"K_", "n_"} {
-		for _, edge := range edgeNames {
-			header = append(header, prefix+edge)
-		}
-	}
-	if err := w.Write(header); err != nil {
+	if err := w.Write(ParameterHeader()); err != nil {
 		return err
 	}
 	for id, p := range parameterSets {
@@ -269,6 +274,15 @@ func simulate(graphs []Topology, selected []int, parameterSets []Parameters, ref
 	wg.Wait()
 }
 
+// The ordinal used for fragmentation depends on the sorted selection, not on
+// the numeric topology ID itself. The merger must reconstruct this same order.
+func selectTopologyIDs(available, count int, seed uint64) []int {
+	rng := rand.New(rand.NewPCG(seed, seed))
+	selected := rng.Perm(available)[:count]
+	sort.Ints(selected)
+	return selected
+}
+
 // Run writes a paired AND/OR analysis summary, examples and parameters to a new output directory.
 func Run(output string, simOpts SimulationOptions, seed uint64, execOpts ExecutionOptions) error {
 	graphs := ReachableTopologies()
@@ -281,9 +295,7 @@ func Run(output string, simOpts SimulationOptions, seed uint64, execOpts Executi
 		return err
 	}
 
-	rng := rand.New(rand.NewPCG(seed, seed))
-	selected := rng.Perm(len(graphs))[:simOpts.Topologies]
-	sort.Ints(selected)
+	selected := selectTopologyIDs(len(graphs), simOpts.Topologies, seed)
 	parameterSets := GenerateParameters(simOpts.ParameterSets, seed)
 	refs, err := LoadReferences()
 	if err != nil {
@@ -306,11 +318,5 @@ func Run(output string, simOpts SimulationOptions, seed uint64, execOpts Executi
 	if err != nil {
 		return err
 	}
-	if err := writeYAML(output, "examples.yaml", a.examples.document()); err != nil {
-		return fmt.Errorf("write examples: %w", err)
-	}
-	if err := writeYAML(output, "summary.yaml", a); err != nil {
-		return fmt.Errorf("write summary: %w", err)
-	}
-	return nil
+	return a.write(output)
 }

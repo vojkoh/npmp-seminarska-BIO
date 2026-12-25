@@ -42,8 +42,13 @@ func (e examplePair) compareIDs(topologyID, sampleID int) int {
 // At most 25 × 25 entries, regardless of the number of simulated pairs.
 type exampleSet map[[2]runOutcome]examplePair
 
+func (s exampleSet) prefers(key [2]runOutcome, topologyID, sampleID int) bool {
+	previous, ok := s[key]
+	return !ok || previous.compareIDs(topologyID, sampleID) > 0
+}
+
 func (s exampleSet) consider(key [2]runOutcome, pair pairResult) {
-	if previous, ok := s[key]; ok && previous.compareIDs(pair.topologyID, pair.parameterSetID) <= 0 {
+	if !s.prefers(key, pair.topologyID, pair.parameterSetID) {
 		return
 	}
 	// Workers hand off fresh traces and never mutate them after sending the pair.
