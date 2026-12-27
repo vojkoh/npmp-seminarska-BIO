@@ -112,39 +112,41 @@ func (m *AnalysisMerger) checkSummary(a *analysis, first, end int) error {
 
 func finite(x float64) bool { return !math.IsNaN(x) && !math.IsInf(x, 0) }
 
-// Recreate the simulator's inputs to runCategory, not a new classification of
-// the trace. In particular a flat unknown did not measure a DTW distance.
-func (r exampleRun) result() (runResult, error) {
+// Validate the saved fields without reclassifying the trace. The same outcome
+// checks as in the simulator run when the pair is counted below.
+func (r runResult) validateExample() error {
 	if r.Status != "ok" {
 		if r.Status == "" || r.Class != "" || r.UnknownReason != "" || r.Trace != nil || r.DTW != nil {
-			return runResult{}, fmt.Errorf("invalid rejection fields for %q", r.Status)
+			return fmt.Errorf("invalid rejection fields for %q", r.Status)
 		}
 		b := r.Baseline
-		if b == nil && r.Status != "solver_failed" || b != nil &&
-			(!finite(b.A) || !finite(b.B) || !finite(b.C) || !finite(b.MaxAbsDerivative) || b.MaxAbsDerivative < 0) {
-			return runResult{}, fmt.Errorf("invalid baseline for %q", r.Status)
+		if b == nil && r.Status == "solver_failed" {
+			return nil // The initial solve may have failed before there was a baseline.
 		}
-		return runResult{rejection: SimulationError(r.Status), baseline: b}, nil
+		if b == nil || !finite(b.A) || !finite(b.B) || !finite(b.C) || !finite(b.MaxAbsDerivative) || b.MaxAbsDerivative < 0 {
+			return fmt.Errorf("invalid baseline for %q", r.Status)
+		}
+		return nil
 	}
 	if r.Baseline != nil || len(r.Trace) != timeCount {
-		return runResult{}, fmt.Errorf("expected successful run with %d trace points and no baseline", timeCount)
+		return fmt.Errorf("expected successful run with %d trace points and no baseline", timeCount)
 	}
 	for _, value := range r.Trace {
 		if !finite(value) {
-			return runResult{}, fmt.Errorf("non-finite trace point")
+			return fmt.Errorf("non-finite trace point")
 		}
 	}
 	if r.DTW != nil && (!finite(*r.DTW) || *r.DTW < 0) {
-		return runResult{}, fmt.Errorf("invalid DTW distance")
+		return fmt.Errorf("invalid DTW distance")
 	}
 	if r.Class == "unknown" {
-		if r.DTW == nil && r.UnknownReason != "flat" || r.DTW != nil && r.UnknownReason != "dtw" {
-			return runResult{}, fmt.Errorf("inconsistent unknown reason and DTW distance")
+		if r.UnknownReason != unknownReason(r.DTW) {
+			return fmt.Errorf("inconsistent unknown reason and DTW distance")
 		}
 	} else if r.UnknownReason != "" || r.DTW == nil {
-		return runResult{}, fmt.Errorf("invalid classification fields for %q", r.Class)
+		return fmt.Errorf("invalid classification fields for %q", r.Class)
 	}
-	return runResult{class: r.Class, distance: r.DTW, trace: r.Trace}, nil
+	return nil
 }
 
 func (m *AnalysisMerger) checkExamples(a *analysis, doc exampleDocument, first, end int) error {
@@ -175,15 +177,13 @@ func (m *AnalysisMerger) checkExamples(a *analysis, doc exampleDocument, first, 
 		if i > 0 && doc.Examples[i-1].compareIDs(p.TopologyID, p.SampleID) >= 0 {
 			return fmt.Errorf("duplicate or out-of-order example %d/%d", p.TopologyID, p.SampleID)
 		}
-		pair := pairResult{topologyID: p.TopologyID, parameterSetID: p.SampleID}
-		for j, r := range [...]exampleRun{p.AND, p.OR} {
-			run, err := r.result()
-			if err != nil {
-				return fmt.Errorf("example %d/%d %s: %w", p.TopologyID, p.SampleID, Logic(j == 1), err)
-			}
-			pair.runs[j] = run
+		if err := p.AND.validateExample(); err != nil {
+			return fmt.Errorf("example %d/%d AND: %w", p.TopologyID, p.SampleID, err)
 		}
-		if err := witnesses.add(pair); err != nil {
+		if err := p.OR.validateExample(); err != nil {
+			return fmt.Errorf("example %d/%d OR: %w", p.TopologyID, p.SampleID, err)
+		}
+		if err := witnesses.add(p); err != nil {
 			return err
 		}
 		if len(witnesses.examples) != i+1 {

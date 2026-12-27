@@ -99,9 +99,7 @@ func (a *analysis) merge(other *analysis) {
 		a.PerTopology[id].merge(counts)
 	}
 	for key, pair := range other.examples {
-		if a.examples.prefers(key, pair.TopologyID, pair.SampleID) {
-			a.examples[key] = pair
-		}
+		a.examples.consider(key, pair)
 	}
 }
 

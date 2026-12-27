@@ -44,13 +44,14 @@ func TestMergeWholeUnknownPairs(t *testing.T) {
 			value := float64(i*6 + sample)
 			trace := make([]float64, timeCount)
 			trace[0] = value
-			unknown := runResult{class: "unknown", trace: trace}
+			var distance *float64
 			if (i == 0 && sample >= 2) || (i == 1 && sample < 2) {
-				distance := 0.2
-				unknown.distance = &distance
+				d := 0.2
+				distance = &d
 			}
-			failed := runResult{rejection: "solver_failed", baseline: &baselineDiagnostics{A: value}}
-			p := pairResult{topologyID: id, parameterSetID: sample, runs: [2]runResult{unknown, failed}}
+			unknown := successfulRun("unknown", distance, trace)
+			failed := runResult{Status: "solver_failed", Baseline: &baselineDiagnostics{A: value}}
+			p := pairResult{TopologyID: id, SampleID: sample, AND: unknown, OR: failed}
 			if err := serial.add(p); err != nil {
 				t.Fatal(err)
 			}

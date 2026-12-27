@@ -64,27 +64,23 @@ type unknownCounts struct {
 // Keep counters in fixed arrays and translate indices into labels only for YAML.
 type classCounts [classCount]uint64
 
-func (c classCounts) sparse() map[string]uint64 {
+func (c classCounts) MarshalYAML() (any, error) {
 	counts := make(map[string]uint64)
 	for i, count := range c {
 		if count != 0 {
 			counts[classLabels[i]] = count
 		}
 	}
-	return counts
-}
-
-func (c classCounts) MarshalYAML() (any, error) {
-	return c.sparse(), nil
+	return counts, nil
 }
 
 type transitionCounts [classCount]classCounts
 
 func (m transitionCounts) MarshalYAML() (any, error) {
-	counts := make(map[string]map[string]uint64)
+	counts := make(map[string]classCounts)
 	for i, row := range m {
 		if row != (classCounts{}) {
-			counts[classLabels[i]] = row.sparse()
+			counts[classLabels[i]] = row
 		}
 	}
 	return counts, nil
@@ -140,17 +136,17 @@ func newAnalysis() *analysis {
 	}
 }
 
-func runCategory(run runResult) (runOutcome, error) {
-	switch run.rejection {
-	case "":
-		if class := slices.Index(classLabels[:], run.class); class >= 0 {
-			// The existing flat-curve path skips DTW entirely.
-			if runOutcome(class) == unknownFlat && run.distance != nil {
-				return unknownDTW, nil
-			}
-			return runOutcome(class), nil
+func (r runResult) outcome() (runOutcome, error) {
+	switch r.Status {
+	case "ok":
+		if r.Class == "unknown" && r.UnknownReason == "dtw" {
+			return unknownDTW, nil
 		}
-		return 0, fmt.Errorf("unexpected response class %q", run.class)
+		class := slices.Index(classLabels[:], r.Class)
+		if class < 0 {
+			return 0, fmt.Errorf("unexpected response class %q", r.Class)
+		}
+		return runOutcome(class), nil
 	case "baseline_low":
 		return baselineLow, nil
 	case "baseline_unsettled":
@@ -158,7 +154,7 @@ func runCategory(run runResult) (runOutcome, error) {
 	case "solver_failed":
 		return solverFailed, nil
 	default:
-		return 0, fmt.Errorf("unexpected simulation rejection %q", run.rejection)
+		return 0, fmt.Errorf("unexpected simulation rejection %q", r.Status)
 	}
 }
 
@@ -187,52 +183,40 @@ func (a *analysis) add(pair pairResult) error {
 	if pair.err != nil {
 		return pair.err
 	}
-	// simulatePair always stores AND first and OR second.
-	and, err := runCategory(pair.runs[0])
+	and, err := pair.AND.outcome()
 	if err != nil {
-		return fmt.Errorf("topology %d sample %d AND: %w", pair.topologyID, pair.parameterSetID, err)
+		return fmt.Errorf("topology %d sample %d AND: %w", pair.TopologyID, pair.SampleID, err)
 	}
-	or, err := runCategory(pair.runs[1])
+	or, err := pair.OR.outcome()
 	if err != nil {
-		return fmt.Errorf("topology %d sample %d OR: %w", pair.topologyID, pair.parameterSetID, err)
+		return fmt.Errorf("topology %d sample %d OR: %w", pair.TopologyID, pair.SampleID, err)
 	}
 
-	topology := a.PerTopology[pair.topologyID]
+	topology := a.PerTopology[pair.TopologyID]
 	if topology == nil {
 		topology = new(topologyCounts)
-		a.PerTopology[pair.topologyID] = topology
+		a.PerTopology[pair.TopologyID] = topology
 	}
+	andOK, orOK := and.succeeded(), or.succeeded()
+
 	a.TotalPairs++
 	a.Rules.AND.add(and)
 	a.Rules.OR.add(or)
+	a.PairedOutcomes.add(andOK, orOK)
+
 	topology.Rules.AND.add(and)
 	topology.Rules.OR.add(or)
-	andOK, orOK := and.succeeded(), or.succeeded()
-	a.PairedOutcomes.add(andOK, orOK)
 	topology.PairedOutcomes.add(andOK, orOK)
+
+	// An unknown is still a successful response. Rejections have no class.
 	if andOK && orOK {
 		andClass, orClass := and.classIndex(), or.classIndex()
 		a.TransitionMatrix.Counts[andClass][orClass]++
 		topology.BothSuccessfulClasses.AND[andClass]++
 		topology.BothSuccessfulClasses.OR[orClass]++
 	}
-	a.examples.consider([2]runOutcome{and, or}, pair)
+	a.examples.consider(byRule[runOutcome]{AND: and, OR: or}, pair)
 	return nil
-}
-
-func consumePairs(results <-chan pairResult) (*analysis, error) {
-	a := newAnalysis()
-	var err error
-	for pair := range results {
-		if err == nil {
-			err = a.add(pair)
-		}
-		// Keep draining after an error so the producer can shut down.
-	}
-	if err != nil {
-		return nil, err
-	}
-	return a, nil
 }
 
 func (a *analysis) write(output string) error {

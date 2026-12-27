@@ -14,7 +14,7 @@ func TestExampleSelectionIsBoundedAndOrderIndependent(t *testing.T) {
 	const pairs = outcomes * outcomes
 	newRun := func(outcome, sample, rule int) runResult {
 		if outcome >= 22 {
-			return runResult{rejection: [...]SimulationError{"baseline_low", "baseline_unsettled", "solver_failed"}[outcome-22]}
+			return runResult{Status: [...]string{"baseline_low", "baseline_unsettled", "solver_failed"}[outcome-22]}
 		}
 		trace := make([]float64, timeCount)
 		for i := range trace {
@@ -26,12 +26,12 @@ func TestExampleSelectionIsBoundedAndOrderIndependent(t *testing.T) {
 		distance := 0.02
 		switch outcome {
 		case 20:
-			return runResult{class: "unknown", trace: trace}
+			return successfulRun("unknown", nil, trace)
 		case 21:
 			distance = 0.15
-			return runResult{class: "unknown", trace: trace, distance: &distance}
+			return successfulRun("unknown", &distance, trace)
 		default:
-			return runResult{class: fmt.Sprintf("FID%02d", outcome+1), trace: trace, distance: &distance}
+			return successfulRun(fmt.Sprintf("FID%02d", outcome+1), &distance, trace)
 		}
 	}
 	var candidates []pairResult
@@ -41,8 +41,9 @@ func TestExampleSelectionIsBoundedAndOrderIndependent(t *testing.T) {
 		for i := range pairs {
 			sample := ids[1] + i
 			candidates = append(candidates, pairResult{
-				topologyID: ids[0], parameterSetID: sample,
-				runs: [2]runResult{newRun(i/outcomes, sample, 0), newRun(i%outcomes, sample, 1)},
+				TopologyID: ids[0], SampleID: sample,
+				AND: newRun(i/outcomes, sample, 0),
+				OR:  newRun(i%outcomes, sample, 1),
 			})
 		}
 	}
@@ -69,8 +70,8 @@ func TestExampleSelectionIsBoundedAndOrderIndependent(t *testing.T) {
 			if p.TopologyID != 2 || p.SampleID != pairs+i {
 				t.Fatalf("unexpected winning IDs at index %d: %d/%d", i, p.TopologyID, p.SampleID)
 			}
-			if !slices.Equal(p.AND.Trace, newRun(i/outcomes, p.SampleID, 0).trace) ||
-				!slices.Equal(p.OR.Trace, newRun(i%outcomes, p.SampleID, 1).trace) {
+			if !slices.Equal(p.AND.Trace, newRun(i/outcomes, p.SampleID, 0).Trace) ||
+				!slices.Equal(p.OR.Trace, newRun(i%outcomes, p.SampleID, 1).Trace) {
 				t.Fatalf("the winning pair %d contains a different trace", p.SampleID)
 			}
 		}
@@ -101,23 +102,23 @@ func TestExampleRunYAMLFields(t *testing.T) {
 		run  runResult
 		want map[string]any
 	}{
-		{"known zero distance", runResult{class: "FID01", distance: &zero, trace: trace},
+		{"known zero distance", successfulRun("FID01", &zero, trace),
 			map[string]any{"status": "ok", "class": "FID01", "dtw": 0}},
-		{"flat unknown", runResult{class: "unknown", trace: trace},
+		{"flat unknown", successfulRun("unknown", nil, trace),
 			map[string]any{"status": "ok", "class": "unknown", "unknown_reason": "flat"}},
-		{"DTW unknown", runResult{class: "unknown", distance: &distance, trace: trace},
+		{"DTW unknown", successfulRun("unknown", &distance, trace),
 			map[string]any{"status": "ok", "class": "unknown", "unknown_reason": "dtw", "dtw": distance}},
-		{"no baseline available", runResult{rejection: "solver_failed"},
+		{"no baseline available", runResult{Status: "solver_failed"},
 			map[string]any{"status": "solver_failed"}},
-		{"baseline available", runResult{rejection: "solver_failed", baseline: &baselineDiagnostics{A: 1.25}},
+		{"baseline available", runResult{Status: "solver_failed", Baseline: &baselineDiagnostics{A: 1.25}},
 			map[string]any{"status": "solver_failed", "baseline": map[string]any{"A": 1.25, "B": 0, "C": 0, "max_abs_derivative": 0}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			outcome, err := runCategory(tc.run)
+			_, err := tc.run.outcome()
 			if err != nil {
 				t.Fatal(err)
 			}
-			data, err := yaml.Marshal(newExampleRun(tc.run, outcome))
+			data, err := yaml.Marshal(tc.run)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -125,7 +126,7 @@ func TestExampleRunYAMLFields(t *testing.T) {
 			if err := yaml.Unmarshal(data, &got); err != nil {
 				t.Fatal(err)
 			}
-			if tc.run.trace != nil {
+			if tc.run.Trace != nil {
 				if points, ok := got["trace"].([]any); !ok || len(points) != timeCount {
 					t.Fatalf("invalid trace field: %v", got["trace"])
 				}

@@ -49,20 +49,22 @@ func (opts ExecutionOptions) Validate() error {
 	return nil
 }
 
-type runResult struct {
-	logic     Logic
-	rejection SimulationError
-	baseline  *baselineDiagnostics
-	class     string
-	distance  *float64
-	trace     []float64
+// A selected example is the complete pair, including the original traces.
+type pairResult struct {
+	TopologyID int       `yaml:"topology_id"`
+	SampleID   int       `yaml:"sample_id"`
+	AND        runResult `yaml:"AND"`
+	OR         runResult `yaml:"OR"`
+	err        error
 }
 
-type pairResult struct {
-	topologyID, parameterSetID int
-	graph                      Topology
-	runs                       [2]runResult
-	err                        error
+type runResult struct {
+	Status        string               `yaml:"status"`
+	Class         string               `yaml:"class,omitempty"`
+	UnknownReason string               `yaml:"unknown_reason,omitempty"`
+	DTW           *float64             `yaml:"dtw,omitempty"`
+	Trace         []float64            `yaml:"trace,omitempty,flow"`
+	Baseline      *baselineDiagnostics `yaml:"baseline,omitempty"`
 }
 
 var edgeNames = [...]string{"AA", "AB", "AC", "BA", "BB", "BC", "CA", "CB", "CC"}
@@ -206,23 +208,44 @@ func simulateSingle(graph Topology, params Parameters, logic Logic) ([]float64, 
 	return trace, nil, nil
 }
 
-func simulatePair(topologyID, parameterSetID int, graph Topology, params Parameters, refs []Reference) pairResult {
-	pair := pairResult{topologyID: topologyID, parameterSetID: parameterSetID, graph: graph}
-	for i, logic := range [...]Logic{AND, OR} {
-		run := &pair.runs[i]
-		run.logic = logic
-		trace, baseline, err := simulateSingle(graph, params, logic)
-		if err != nil {
-			if !errors.As(err, &run.rejection) {
-				return pairResult{err: fmt.Errorf("simulation: %w", err)}
-			}
-			run.baseline = baseline
-			continue
-		}
-		run.trace = trace
-		run.class, run.distance = Classify(trace, refs)
+func simulatePair(topologyID, sampleID int, graph Topology, params Parameters, refs []Reference) pairResult {
+	pair := pairResult{TopologyID: topologyID, SampleID: sampleID}
+	pair.AND, pair.err = simulateRule(graph, params, AND, refs)
+	if pair.err != nil {
+		return pair
 	}
+	pair.OR, pair.err = simulateRule(graph, params, OR, refs)
 	return pair
+}
+
+func simulateRule(graph Topology, params Parameters, logic Logic, refs []Reference) (runResult, error) {
+	trace, baseline, err := simulateSingle(graph, params, logic)
+	if err != nil {
+		// A rejection counts as an attempt and must not prevent the other run.
+		var rejection SimulationError
+		if errors.As(err, &rejection) {
+			return runResult{Status: string(rejection), Baseline: baseline}, nil
+		}
+		return runResult{}, fmt.Errorf("simulation: %w", err)
+	}
+	class, distance := Classify(trace, refs)
+	return successfulRun(class, distance, trace), nil
+}
+
+func successfulRun(class string, distance *float64, trace []float64) runResult {
+	run := runResult{Status: "ok", Class: class, DTW: distance, Trace: trace}
+	if class == "unknown" {
+		run.UnknownReason = unknownReason(distance)
+	}
+	return run
+}
+
+// Classify skips DTW for a flat response.
+func unknownReason(distance *float64) string {
+	if distance == nil {
+		return "flat"
+	}
+	return "dtw"
 }
 
 // simulate sends a fragment's pairs in serial order and closes results when done.
@@ -251,8 +274,9 @@ func simulate(graphs []Topology, selected []int, parameterSets []Parameters, ref
 			for index := range jobs {
 				ordinal := opts.FragID + index*opts.Frags
 				topologyID := selected[ordinal/sampleCount]
-				parameterSetID := ordinal % sampleCount
-				slots[index%window] <- simulatePair(topologyID, parameterSetID, graphs[topologyID], parameterSets[parameterSetID], refs)
+				sampleID := ordinal % sampleCount
+				pair := simulatePair(topologyID, sampleID, graphs[topologyID], parameterSets[sampleID], refs)
+				slots[index%window] <- pair
 			}
 		}()
 	}
@@ -312,11 +336,19 @@ func Run(output string, simOpts SimulationOptions, seed uint64, execOpts Executi
 		return err
 	}
 
-	simulationResults := make(chan pairResult)
-	go simulate(graphs, selected, parameterSets, refs, execOpts, simulationResults)
-	a, err := consumePairs(simulationResults)
-	if err != nil {
-		return err
+	results := make(chan pairResult)
+	go simulate(graphs, selected, parameterSets, refs, execOpts, results)
+
+	a := newAnalysis()
+	var pairErr error
+	for pair := range results {
+		// Drain the channel even after the first error so workers can finish.
+		if pairErr == nil {
+			pairErr = a.add(pair)
+		}
+	}
+	if pairErr != nil {
+		return pairErr
 	}
 	return a.write(output)
 }
