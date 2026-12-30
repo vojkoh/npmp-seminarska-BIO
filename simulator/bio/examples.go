@@ -36,6 +36,7 @@ func (s exampleSet) document() exampleDocument {
 	for _, pair := range s {
 		examples = append(examples, pair)
 	}
+
 	slices.SortFunc(examples, func(a, b pairResult) int {
 		return a.compareIDs(b.TopologyID, b.SampleID)
 	})

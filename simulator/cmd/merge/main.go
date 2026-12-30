@@ -18,6 +18,7 @@ func run(args []string) error {
 		fmt.Fprintln(fs.Output(), "Usage: merge --topologies N --samples N --seed N --frags N --output DIR (--input JOB_DIR | DIR ...)")
 		fs.PrintDefaults()
 	}
+
 	fs.IntVar(&p.Topologies, "topologies", 0, "original topology count (required)")
 	fs.IntVar(&p.Samples, "samples", 0, "original shared samples per topology (required)")
 	fs.Uint64Var(&p.Seed, "seed", 0, "original seed (required even when zero)")
@@ -27,6 +28,7 @@ func run(args []string) error {
 	fs.IntVar(&p.GroupSize, "group-size", 0, "maximum inputs per group (at least 2); omit to merge directly")
 	group := fs.String("group", "", "run only LEVEL:INDEX, e.g. 1:0 for the first group; requires --group-size")
 	fs.Parse(args)
+
 	set := make(map[string]bool)
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	for _, name := range []string{"topologies", "samples", "seed", "frags", "output"} {
@@ -37,12 +39,14 @@ func run(args []string) error {
 	if set["group-size"] && p.GroupSize < 2 {
 		return fmt.Errorf("--group-size must be at least two")
 	}
+
 	if fs.NArg() != 0 {
 		if set["input"] || set["group-size"] || set["group"] {
 			return fmt.Errorf("explicit input directories are for direct merges only; omit --input and group options")
 		}
 		return p.Direct(p.Output, fs.Args()...)
 	}
+
 	if set["group"] {
 		l, g, _ := strings.Cut(*group, ":")
 		level, err1 := strconv.Atoi(l)

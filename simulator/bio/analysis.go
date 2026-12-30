@@ -183,6 +183,7 @@ func (a *analysis) add(pair pairResult) error {
 	if pair.err != nil {
 		return pair.err
 	}
+
 	and, err := pair.AND.outcome()
 	if err != nil {
 		return fmt.Errorf("topology %d sample %d AND: %w", pair.TopologyID, pair.SampleID, err)
@@ -215,6 +216,7 @@ func (a *analysis) add(pair pairResult) error {
 		topology.BothSuccessfulClasses.AND[andClass]++
 		topology.BothSuccessfulClasses.OR[orClass]++
 	}
+
 	a.examples.consider(byRule[runOutcome]{AND: and, OR: or}, pair)
 	return nil
 }

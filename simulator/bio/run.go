@@ -105,6 +105,7 @@ func writeParametersCSV(output string, parameterSets []Parameters, seed uint64) 
 	if err != nil {
 		return err
 	}
+
 	w := csv.NewWriter(f)
 	w.UseCRLF = true
 	defer func() {
@@ -115,6 +116,7 @@ func writeParametersCSV(output string, parameterSets []Parameters, seed uint64) 
 	if err := w.Write(ParameterHeader()); err != nil {
 		return err
 	}
+
 	for id, p := range parameterSets {
 		row := []string{strconv.Itoa(id), strconv.FormatUint(seed, 10)}
 		for _, x := range p.Tau {
@@ -130,6 +132,7 @@ func writeParametersCSV(output string, parameterSets []Parameters, seed uint64) 
 				row = append(row, strconv.Itoa(x))
 			}
 		}
+
 		if err := w.Write(row); err != nil {
 			return err
 		}
@@ -150,6 +153,7 @@ func simulateSingle(graph Topology, params Parameters, logic Logic) ([]float64, 
 		if !(end > 0) || math.IsInf(end, 0) {
 			return nil, failed
 		}
+
 		solution, err := ode.Solve(func(_ float64, y []float64) []float64 {
 			rate := derivatives(State(y), graph, params, logic, stimulus)
 			return rate[:]
@@ -159,6 +163,7 @@ func simulateSingle(graph Topology, params Parameters, logic Logic) ([]float64, 
 		if err != nil || len(solution.Y) != len(times) {
 			return nil, failed
 		}
+
 		for _, state := range solution.Y {
 			for _, value := range state {
 				if math.IsNaN(value) || math.IsInf(value, 0) || value < -1e-10 {
@@ -175,6 +180,7 @@ func simulateSingle(graph Topology, params Parameters, logic Logic) ([]float64, 
 	if err != nil {
 		return nil, nil, err
 	}
+
 	state := State(baseline[0])
 	var maxAbsDerivative float64
 	for _, value := range derivatives(state, graph, params, logic, baselineStimulus) {
@@ -182,6 +188,7 @@ func simulateSingle(graph Topology, params Parameters, logic Logic) ([]float64, 
 			maxAbsDerivative = magnitude
 		}
 	}
+
 	reject := func(err error) ([]float64, *baselineDiagnostics, error) {
 		return nil, &baselineDiagnostics{state[0], state[1], state[2], maxAbsDerivative}, err
 	}
@@ -193,6 +200,7 @@ func simulateSingle(graph Topology, params Parameters, logic Logic) ([]float64, 
 			return reject(SimulationError("baseline_low"))
 		}
 	}
+
 	times := make([]float64, timeCount)
 	for i := range times {
 		times[i] = float64(timeStart + i*timeStep)
@@ -201,6 +209,7 @@ func simulateSingle(graph Topology, params Parameters, logic Logic) ([]float64, 
 	if err != nil {
 		return reject(err)
 	}
+
 	trace := make([]float64, len(states))
 	for i, state := range states {
 		trace[i] = state[2]
@@ -214,6 +223,7 @@ func simulatePair(topologyID, sampleID int, graph Topology, params Parameters, r
 	if pair.err != nil {
 		return pair
 	}
+
 	pair.OR, pair.err = simulateRule(graph, params, OR, refs)
 	return pair
 }
@@ -228,6 +238,7 @@ func simulateRule(graph Topology, params Parameters, logic Logic, refs []Referen
 		}
 		return runResult{}, fmt.Errorf("simulation: %w", err)
 	}
+
 	class, distance := Classify(trace, refs)
 	return successfulRun(class, distance, trace), nil
 }
@@ -257,14 +268,17 @@ func simulate(graphs []Topology, selected []int, parameterSets []Parameters, ref
 	if opts.FragID >= total {
 		return
 	}
+
 	count := 1 + (total-1-opts.FragID)/opts.Frags
 	workers := min(opts.Workers, count)
 	window := workers + min(workers, count-workers)
+
 	// Give every queued job its own slot so workers can finish out of order.
 	slots := make([]chan pairResult, window)
 	for i := range slots {
 		slots[i] = make(chan pairResult, 1)
 	}
+
 	jobs := make(chan int, window)
 	var wg sync.WaitGroup
 	wg.Add(workers)
@@ -284,6 +298,7 @@ func simulate(graphs []Topology, selected []int, parameterSets []Parameters, ref
 	for index := range window {
 		jobs <- index
 	}
+
 	for next := range count {
 		pair := <-slots[next%window]
 		results <- pair
@@ -294,6 +309,7 @@ func simulate(graphs []Topology, selected []int, parameterSets []Parameters, ref
 			jobs <- next + window
 		}
 	}
+
 	close(jobs)
 	wg.Wait()
 }
@@ -325,6 +341,7 @@ func Run(output string, simOpts SimulationOptions, seed uint64, execOpts Executi
 	if err != nil {
 		return err
 	}
+
 	if err := os.MkdirAll(filepath.Dir(output), 0o755); err != nil {
 		return err
 	}
@@ -347,6 +364,7 @@ func Run(output string, simOpts SimulationOptions, seed uint64, execOpts Executi
 			pairErr = a.add(pair)
 		}
 	}
+
 	if pairErr != nil {
 		return pairErr
 	}

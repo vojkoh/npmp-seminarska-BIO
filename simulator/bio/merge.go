@@ -27,6 +27,7 @@ func NewAnalysisMerger(opts SimulationOptions, seed uint64, frags int) (*Analysi
 	if frags < 1 {
 		return nil, fmt.Errorf("frags must be positive")
 	}
+
 	return &AnalysisMerger{
 		selected: selectTopologyIDs(len(graphs), opts.Topologies, seed),
 		samples:  opts.ParameterSets,
@@ -41,6 +42,7 @@ func (m *AnalysisMerger) Add(dir string, first, end int) error {
 	if first < 0 || first >= end || end > m.frags {
 		return fmt.Errorf("invalid fragment range [%d,%d)", first, end)
 	}
+
 	var part analysis
 	if err := resultyaml.Read(dir, "summary.yaml", &part); err != nil {
 		return fmt.Errorf("summary.yaml: %w", err)
@@ -48,6 +50,7 @@ func (m *AnalysisMerger) Add(dir string, first, end int) error {
 	if err := m.checkSummary(&part, first, end); err != nil {
 		return fmt.Errorf("summary.yaml: %w", err)
 	}
+
 	var doc exampleDocument
 	if err := resultyaml.Read(dir, "examples.yaml", &doc); err != nil {
 		return fmt.Errorf("examples.yaml: %w", err)
@@ -55,6 +58,7 @@ func (m *AnalysisMerger) Add(dir string, first, end int) error {
 	if err := m.checkExamples(&part, doc, first, end); err != nil {
 		return fmt.Errorf("examples.yaml: %w", err)
 	}
+
 	m.total.merge(&part)
 	return nil
 }
@@ -73,6 +77,7 @@ func (m *AnalysisMerger) checkSummary(a *analysis, first, end int) error {
 	if a.TotalPairs != uint64(want) {
 		return fmt.Errorf("total_pairs is %d, expected %d for fragments [%d,%d)", a.TotalPairs, want, first, end)
 	}
+
 	var totals topologyCounts
 	var expectedIDs int
 	for i, id := range m.selected {
@@ -93,6 +98,7 @@ func (m *AnalysisMerger) checkSummary(a *analysis, first, end int) error {
 	if a.Rules != totals.Rules || a.PairedOutcomes != totals.PairedOutcomes {
 		return fmt.Errorf("global rules or paired outcomes disagree with topology totals")
 	}
+
 	matrix := &a.TransitionMatrix
 	if matrix.RowRule != "AND" || matrix.ColumnRule != "OR" {
 		return fmt.Errorf("expected AND rows and OR columns")
@@ -119,6 +125,7 @@ func (r runResult) validateExample() error {
 		if r.Status == "" || r.Class != "" || r.UnknownReason != "" || r.Trace != nil || r.DTW != nil {
 			return fmt.Errorf("invalid rejection fields for %q", r.Status)
 		}
+
 		b := r.Baseline
 		if b == nil && r.Status == "solver_failed" {
 			return nil // The initial solve may have failed before there was a baseline.
@@ -128,6 +135,7 @@ func (r runResult) validateExample() error {
 		}
 		return nil
 	}
+
 	if r.Baseline != nil || len(r.Trace) != timeCount {
 		return fmt.Errorf("expected successful run with %d trace points and no baseline", timeCount)
 	}
@@ -136,6 +144,7 @@ func (r runResult) validateExample() error {
 			return fmt.Errorf("non-finite trace point")
 		}
 	}
+
 	if r.DTW != nil && (!finite(*r.DTW) || *r.DTW < 0) {
 		return fmt.Errorf("invalid DTW distance")
 	}
@@ -156,12 +165,14 @@ func (m *AnalysisMerger) checkExamples(a *analysis, doc exampleDocument, first, 
 	if len(doc.Examples) > int(outcomeCount*outcomeCount) || uint64(len(doc.Examples)) > a.TotalPairs {
 		return fmt.Errorf("too many examples: %d", len(doc.Examples))
 	}
+
 	// The lowest assigned ordinal cannot lose its category to any other
 	// candidate. It is also first in the simulator's numeric output order.
 	if a.TotalPairs != 0 && (len(doc.Examples) == 0 ||
 		doc.Examples[0].compareIDs(m.selected[first/m.samples], first%m.samples) != 0) {
 		return fmt.Errorf("missing first assigned pair for fragment %d", first)
 	}
+
 	// Reusing add preserves ordered categories and gives lower bounds on the
 	// summary counts. Every represented global outcome must have a witness.
 	witnesses := newAnalysis()
@@ -177,12 +188,14 @@ func (m *AnalysisMerger) checkExamples(a *analysis, doc exampleDocument, first, 
 		if i > 0 && doc.Examples[i-1].compareIDs(p.TopologyID, p.SampleID) >= 0 {
 			return fmt.Errorf("duplicate or out-of-order example %d/%d", p.TopologyID, p.SampleID)
 		}
+
 		if err := p.AND.validateExample(); err != nil {
 			return fmt.Errorf("example %d/%d AND: %w", p.TopologyID, p.SampleID, err)
 		}
 		if err := p.OR.validateExample(); err != nil {
 			return fmt.Errorf("example %d/%d OR: %w", p.TopologyID, p.SampleID, err)
 		}
+
 		if err := witnesses.add(p); err != nil {
 			return err
 		}
@@ -190,6 +203,7 @@ func (m *AnalysisMerger) checkExamples(a *analysis, doc exampleDocument, first, 
 			return fmt.Errorf("duplicate AND/OR category at %d/%d", p.TopologyID, p.SampleID)
 		}
 	}
+
 	if err := a.checkWitnesses(witnesses); err != nil {
 		return err
 	}

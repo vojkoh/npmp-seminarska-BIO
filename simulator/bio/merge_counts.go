@@ -14,6 +14,7 @@ func sparseEntries(n *yaml.Node, set func(int, *yaml.Node) error) error {
 	if n.Kind != yaml.MappingNode {
 		return fmt.Errorf("line %d: expected sparse class map", n.Line)
 	}
+
 	var seen [classCount]bool
 	for i := 0; i < len(n.Content); i += 2 {
 		key := n.Content[i]
@@ -89,15 +90,18 @@ func (a *analysis) merge(other *analysis) {
 	a.Rules.AND.merge(other.Rules.AND)
 	a.Rules.OR.merge(other.Rules.OR)
 	a.PairedOutcomes.merge(other.PairedOutcomes)
+
 	for i, row := range other.TransitionMatrix.Counts {
 		a.TransitionMatrix.Counts[i].merge(row)
 	}
+
 	for id, counts := range other.PerTopology {
 		if a.PerTopology[id] == nil {
 			a.PerTopology[id] = new(topologyCounts)
 		}
 		a.PerTopology[id].merge(counts)
 	}
+
 	for key, pair := range other.examples {
 		a.examples.consider(key, pair)
 	}
@@ -122,6 +126,7 @@ func (r ruleCounts) valid(attempted, ok, both uint64, mutual classCounts) bool {
 		!sumsTo(r.Classes[unknownFlat], r.UnknownCounts.Flat, r.UnknownCounts.DTW) {
 		return false
 	}
+
 	for i, count := range mutual {
 		if count > r.Classes[i] {
 			return false
@@ -169,6 +174,7 @@ func (a *analysis) checkWitnesses(w *analysis) error {
 		!a.PairedOutcomes.supports(w.PairedOutcomes, true) {
 		return fmt.Errorf("examples disagree with global outcome counts")
 	}
+
 	for i, row := range a.TransitionMatrix.Counts {
 		for j, count := range row {
 			if !supports(count, w.TransitionMatrix.Counts[i][j], true) {
@@ -176,6 +182,7 @@ func (a *analysis) checkWitnesses(w *analysis) error {
 			}
 		}
 	}
+
 	for id, examples := range w.PerTopology {
 		t := a.PerTopology[id]
 		if t == nil || !t.Rules.AND.supports(examples.Rules.AND, false) || !t.Rules.OR.supports(examples.Rules.OR, false) ||

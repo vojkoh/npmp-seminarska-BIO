@@ -10,7 +10,7 @@ printf 'topologies=%s samples=%s seed=%s frag=%s/%s workers=%s output=%s\n' \
     "$topologies" "$samples" "$seed" "$SLURM_ARRAY_TASK_ID" \
     "$SLURM_ARRAY_TASK_COUNT" "$SLURM_CPUS_PER_TASK" "$output"
 
-srun --ntasks=1 --cpus-per-task="$SLURM_CPUS_PER_TASK" --cpu-bind=cores \
+exec srun --ntasks=1 --cpus-per-task="$SLURM_CPUS_PER_TASK" --cpu-bind=cores \
     ./bin/npmp-bio --topologies "$topologies" --samples "$samples" \
     --seed "$seed" --workers "$SLURM_CPUS_PER_TASK" \
     --frag-id "$SLURM_ARRAY_TASK_ID" --frags "$SLURM_ARRAY_TASK_COUNT" \

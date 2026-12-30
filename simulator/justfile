@@ -9,6 +9,14 @@ test: check
     go test -count=1 ./...
     GOFLAGS=-race go test -race -count=1 ./...
 
+# Exercise the actual preset launcher with a temporary fake sbatch.
+check-afterok:
+    bash tests/e2e/check-afterok.sh
+
+# Run both binaries locally, including an incomplete three-fragment experiment.
+check-merge:
+    go test -count=1 -v -run '^TestBatchMerge$' ./tests/e2e
+
 # Build once on the target HPC architecture before submitting array tasks.
 build:
     CGO_ENABLED=0 go build -o bin/npmp-bio .

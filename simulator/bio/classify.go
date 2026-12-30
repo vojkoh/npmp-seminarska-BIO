@@ -42,6 +42,7 @@ func LoadReferences() ([]Reference, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	var refs []Reference
 	for _, row := range rows[1:] {
 		curve := make([]float64, len(row)-1)
@@ -51,6 +52,7 @@ func LoadReferences() ([]Reference, error) {
 				return nil, err
 			}
 		}
+
 		id, err := strconv.Atoi(row[len(row)-1])
 		if err != nil {
 			return nil, err
@@ -68,6 +70,7 @@ func DTWDistance(first, second []float64) float64 {
 	for j := 1; j < len(previous); j++ {
 		previous[j] = math.Inf(1)
 	}
+
 	for _, x := range first {
 		current[0] = math.Inf(1)
 		for j, y := range second {
@@ -84,6 +87,7 @@ func Classify(output []float64, references []Reference) (string, *float64) {
 	if span <= 1e-5 {
 		return "unknown", nil
 	}
+
 	curve := normalize(output, low, span)
 	var best string
 	distance := math.Inf(1)
@@ -93,6 +97,7 @@ func Classify(output []float64, references []Reference) (string, *float64) {
 			best, distance = ref.Name, d
 		}
 	}
+
 	distance /= math.Sqrt(float64(len(curve)))
 	if distance > maxDistance {
 		return "unknown", &distance

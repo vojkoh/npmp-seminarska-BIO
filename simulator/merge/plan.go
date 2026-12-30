@@ -30,12 +30,14 @@ func (p Plan) levels() ([]level, error) {
 	if rel == "." || strings.HasPrefix(rel, "frag-") {
 		return nil, fmt.Errorf("output must be separate from the input fragments")
 	}
+
 	size := p.GroupSize
 	if size == 0 {
 		size = p.Frags
 	} else if size < 2 {
 		return nil, fmt.Errorf("group size must be at least two")
 	}
+
 	var levels []level
 	for childWidth := 1; ; {
 		// Cap the last level before multiplying, even for an enormous fan-in.
@@ -63,12 +65,14 @@ func (p Plan) run(l level, index int) error {
 	if index < 0 || index >= l.groups {
 		return fmt.Errorf("level %d: group must be in [0,%d)", l.number, l.groups)
 	}
+
 	output := p.Output
 	if l.groups > 1 {
 		output = p.path(l.number, index)
 	}
 	start := index * l.width
 	goal := span{start, start + min(l.width, p.Frags-start)}
+
 	err := p.reduce(output, goal, func(yield func(input) bool) {
 		for first := goal.First; first < goal.End; {
 			end := first + min(l.childWidth, goal.End-first)
@@ -94,6 +98,7 @@ func (p Plan) Run() error {
 	if err := newOutput(p.Output); err != nil {
 		return err
 	}
+
 	for _, l := range levels {
 		for index := range l.groups {
 			if err := p.run(l, index); err != nil {

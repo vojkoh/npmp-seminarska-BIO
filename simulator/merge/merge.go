@@ -62,6 +62,7 @@ func (e Experiment) inspect(in input) (manifest, error) {
 		if in.merged {
 			return m, fmt.Errorf("missing intermediate merge.yaml: %w", err)
 		}
+
 		// Raw Issue 2 files don't contain the task ID. Use the exact SLURM
 		// directory name, then verify the assignment against the YAML payload.
 		name := filepath.Base(filepath.Clean(in.dir))
@@ -73,6 +74,7 @@ func (e Experiment) inspect(in input) (manifest, error) {
 	default:
 		return m, err
 	}
+
 	if in.expected.End != 0 && m.Coverage != in.expected {
 		return m, fmt.Errorf("coverage [%d,%d), expected [%d,%d)", m.Coverage.First, m.Coverage.End, in.expected.First, in.expected.End)
 	}
@@ -135,6 +137,7 @@ func (e Experiment) Direct(output string, dirs ...string) error {
 			return fmt.Errorf("output must be separate from input %s", dir)
 		}
 	}
+
 	return e.reduce(output, span{0, e.Frags}, func(yield func(input) bool) {
 		for _, dir := range dirs {
 			if !yield(input{dir: dir}) {
@@ -155,6 +158,7 @@ func (e Experiment) reduce(output string, want span, inputs iter.Seq[input]) err
 	if err != nil {
 		return err
 	}
+
 	output = filepath.Clean(output)
 	parent := filepath.Dir(output)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
@@ -165,6 +169,7 @@ func (e Experiment) reduce(output string, want span, inputs iter.Seq[input]) err
 		return err
 	}
 	defer os.RemoveAll(stage)
+
 	result := manifest{Version: 1, Experiment: e, Coverage: want}
 	final := want == (span{0, e.Frags})
 	var parts []span
@@ -177,6 +182,7 @@ func (e Experiment) reduce(output string, want span, inputs iter.Seq[input]) err
 		if s.First < want.First || s.First >= s.End || s.End > want.End {
 			return fmt.Errorf("%s: invalid coverage [%d,%d) for [%d,%d)", in.dir, s.First, s.End, want.First, want.End)
 		}
+
 		digest, err := e.parameters(in.dir, stage, len(parts) == 0, final)
 		if err != nil {
 			return fmt.Errorf("%s: %w", in.dir, err)
@@ -185,14 +191,17 @@ func (e Experiment) reduce(output string, want span, inputs iter.Seq[input]) err
 			return fmt.Errorf("%s: parameters.csv differs from the shared table or merge.yaml", in.dir)
 		}
 		result.Parameters = digest
+
 		if err := reducer.Add(in.dir, s.First, s.End); err != nil {
 			return fmt.Errorf("%s: %w", in.dir, err)
 		}
 		parts = append(parts, s)
 	}
+
 	if err := checkCoverage(want, parts); err != nil {
 		return err
 	}
+
 	if err := reducer.Write(stage); err != nil {
 		return err
 	}

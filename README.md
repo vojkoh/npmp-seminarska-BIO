@@ -15,6 +15,34 @@ This runs the simulator such that one topology is used and 100 different random 
 
 Running the simulator produces `summary.yaml`, `examples.yaml` and `parameters.csv` files described in [OUTPUT_SHAPE.md](OUTPUT_SHAPE.md)
 
+### Check the two jobs locally (no Slurm required)
+
+Run from the checkout root with Bash, Go and just. Both checks use temporary directories.
+
+```bash
+cd simulator
+just check-afterok
+just check-merge
+```
+
+- **Submission:** the [mock check](simulator/tests/e2e/check-afterok.sh) puts a fake `sbatch` first on `PATH` and calls the real launcher. It checks both ID formats, failure handling, the whole-array dependency, original job directory and fragment count. It submits nothing.
+- **Programs:** the [binary test](simulator/tests/e2e/merge_test.go) runs 8 topologies × 4 samples with seed 42 and 2 workers, first unfragmented, then fragments 2, 0, 1. It runs the actual merge batch script locally and compares decoded summaries, pairs, traces and CSV rows (32 pairs, 64 attempts). A separate input missing fragment 1 must fail without publishing `final`.
+
+### Submit one preset on SLING
+
+From `simulator/` on the shared filesystem, build **both** binaries for the target architecture. Run `bash ./simulate.sh PRESET` with just one of `test`, `with100`, `with200` or `with500`.
+
+The launcher prints the simulation array ID, submits one [direct merge](simulator/merge.sbatch) with `--dependency=afterok:ARRAY_ID --kill-on-invalid-dep=yes`, prints its ID and exits without waiting. The merge uses one CPU, 4 GiB and 30 minutes. It reads the original array's `frag-N` directories and writes `results/hpc/PRESET/job-ARRAY_ID/final`. If merge submission fails, the array is already submitted; keep its printed ID rather than submitting the preset again.
+
+**Optional live smoke test** (SLING only, from `simulator/`):
+
+```bash
+just build build-merge
+bash ./simulate.sh test
+```
+
+After completion, use `sacct -X -j ARRAY_ID,MERGE_ID --format=JobID,State,ExitCode,Start,End` with the printed IDs. Check that the merge started after the one test task succeeded, both exited zero, and `results/hpc/test/job-ARRAY_ID/final/summary.yaml` reports 1,000 pairs. A rejection or unknown curve is valid output, not a task failure. Only a real scheduler can confirm cancellation of the dependent job after a failed array task.
+
 ## Post-processing
 
 ### Merge one experiment
@@ -88,10 +116,6 @@ last, in any order. They may also be completed partials. For example:
 
 ### Run a group independently
 
-Keep the input, **final** output path, original settings and group size fixed.
-`--group LEVEL:INDEX` runs just one group. Levels start at 1; group indices start
-at 0. For the demo above, these commands build a separate hierarchy:
-
 ```bash
 group=(./bin/merge "${opts[@]}" --group-size 2 --output "$demo/scheduled")
 "${group[@]}" --group 1:0   # only frag-0 and frag-1
@@ -104,43 +128,5 @@ Later levels open only their designated child directories and check the
 original fragment ranges in each [merge manifest](OUTPUT_SHAPE.md#merges).
 For example `2:1` reads `1:2` and `1:3`, not the original fragments.
 
-**SLURM example only** (run on SLING from `simulator/`, substituting the actual
-with500 simulation array job ID and any required site resource options). This
-uses `afterok` on the simulation array, then on the three-group merge array.
-The escaped task ID expands in the scheduled job, not on the submission host.
-
-```bash
-array=103
-job="results/hpc/with500/job-$array"
-cmd="./bin/merge --input $job --output $job/final --topologies 16038 --samples 500 --seed 0 --frags 12 --group-size 4"
-children=$(sbatch --parsable --array=0-2 --dependency="afterok:$array" \
-  --wrap="$cmd --group 1:\${SLURM_ARRAY_TASK_ID}")
-sbatch --dependency="afterok:${children%%;*}" --wrap="$cmd --group 2:0"
-```
-
-### Publication, recovery and limits
-
-- Each operation checks one input at a time, keeping accumulated counts, at
-  most 625 winning pairs and coverage information. The merger checks the CSV
-  header, rows, seed and table digest. **Use one filesystem for fragments and
-  intermediate groups**: their tables are hard links. Treat them as read-only.
-  The final table is an independent, streamed copy, not a concatenation.
-- A group writes to a temporary sibling and renames it only on success. Missing,
-  overlapping, malformed or incompatible inputs fail with a nonzero exit. No
-  existing result is overwritten or silently reused. Rerun a failed group with
-  the same `--group` after repairing its inputs, then run the remaining groups.
-  For a fresh full run, choose a new output name.
-- **Replacing a fragment:** move the old directory aside, never edit a linked
-  table in place. Regenerate the fragment with its original settings. Move
-  aside its published group, every ancestor and the final directory, then run
-  those groups bottom-up. For fragment 5 in the binary demo, rebuild `1:2`,
-  `2:1`, then `3:0`. Unaffected siblings can stay. For a direct merge rebuild
-  the entire result. There is no automatic invalidation or retry.
-- Original Issue 2 output does not record job identity, topology count or
-  fragment settings. The merger verifies the seeded topology selection,
-  per-topology assignment, example IDs, time grid and count relationships.
-  It cannot distinguish jobs with identical observable data or reconstruct
-  discarded candidates. Use one job and simulator version per experiment.
-
-Run `just test` for Go vet, tests and race checks, including the decoded
-seven-fragment comparison, isolated groups and failure cases.
+The preset launcher already schedules a direct merge. For a separate manual
+hierarchy, choose a different output directory so the two cannot compete for `final`.

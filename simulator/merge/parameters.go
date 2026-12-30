@@ -28,6 +28,7 @@ func (e Experiment) parameters(dir, stage string, first, final bool) (digest str
 	if !info.Mode().IsRegular() {
 		return "", fmt.Errorf("%s is not a regular file", path)
 	}
+
 	h := sha256.New()
 	var dst io.Writer = h
 	if first {
@@ -47,6 +48,7 @@ func (e Experiment) parameters(dir, stage string, first, final bool) (digest str
 			path = output
 		}
 	}
+
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
@@ -54,6 +56,7 @@ func (e Experiment) parameters(dir, stage string, first, final bool) (digest str
 	defer func() { err = errors.Join(err, f.Close()) }()
 	r := csv.NewReader(io.TeeReader(f, dst))
 	r.ReuseRecord = true
+
 	header := bio.ParameterHeader()
 	row, err := r.Read()
 	if err != nil {
@@ -62,6 +65,7 @@ func (e Experiment) parameters(dir, stage string, first, final bool) (digest str
 	if !slices.Equal(row, header) {
 		return "", fmt.Errorf("invalid parameters.csv header, expected %v", header)
 	}
+
 	seed := strconv.FormatUint(e.Seed, 10)
 	for i := 0; ; i++ {
 		row, err := r.Read()
@@ -77,6 +81,7 @@ func (e Experiment) parameters(dir, stage string, first, final bool) (digest str
 		if i >= e.Samples || row[0] != strconv.Itoa(i) || row[1] != seed {
 			return "", fmt.Errorf("parameters.csv: unexpected sample_id/seed %s/%s at sample %d (expected %d samples, seed %s)", row[0], row[1], i, e.Samples, seed)
 		}
+
 		for j := 2; j < len(row); j++ {
 			if strings.HasPrefix(header[j], "n_") {
 				n, err := strconv.Atoi(row[j])

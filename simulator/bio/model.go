@@ -42,17 +42,20 @@ func derivatives(state State, graph Topology, params Parameters, logic Logic, st
 		if logic == AND {
 			production = 1
 		}
+
 		for source := range state {
 			edge := graph[source][target]
 			if edge == 0 {
 				continue
 			}
+
 			x := math.Max(state[source], 0)
 			response := activate
 			if edge != 1 {
 				response = repress
 			}
 			signal := response(x, params.K[source][target], params.N[source][target])
+
 			if logic == AND {
 				production *= signal
 			} else {
@@ -60,6 +63,7 @@ func derivatives(state State, graph Topology, params Parameters, logic Logic, st
 			}
 			regulated = true
 		}
+
 		if !regulated {
 			production = 1
 		}

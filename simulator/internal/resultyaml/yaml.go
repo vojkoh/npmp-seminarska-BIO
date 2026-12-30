@@ -22,6 +22,7 @@ func Read[T any](dir, name string, value *T) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
+
 	dec := yaml.NewDecoder(f)
 	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {
@@ -33,6 +34,7 @@ func Read[T any](dir, name string, value *T) (err error) {
 		}
 		return err
 	}
+
 	if err := checkFor(reflect.TypeFor[T]())(doc.Content[0]); err != nil {
 		return err
 	}
@@ -54,6 +56,7 @@ func fields(t reflect.Type, checks map[string]check, required map[string]bool) {
 			fields(f.Type, checks, required)
 			continue
 		}
+
 		checks[name] = checkFor(f.Type)
 		if !strings.Contains(options, "omitempty") {
 			required[name] = true
@@ -140,11 +143,13 @@ func Write(output, name string, value any) error {
 		return err
 	}
 	defer os.Remove(f.Name())
+
 	encoder := yaml.NewEncoder(f)
 	encoder.SetIndent(2)
 	encodeErr := encoder.Encode(value)
 	if err := errors.Join(encodeErr, encoder.Close(), f.Close()); err != nil {
 		return err
 	}
+
 	return os.Rename(f.Name(), filepath.Join(output, name))
 }
