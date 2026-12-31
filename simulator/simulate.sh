@@ -28,15 +28,43 @@ case "$preset" in
         samples=200
         fragments=6
         cpus=8
-        memory=4G
+        memory=2G
         time=00:40:00
         ;;
     with500)
         samples=500
         fragments=12
         cpus=16
-        memory=8G
-        time=01:30:00
+        memory=4G
+        time=00:15:00
+        ;;
+    with1000)
+        samples=1000
+        fragments=12
+        cpus=16
+        memory=4G
+        time=00:20:00
+        ;;
+    with2000)
+        samples=2000
+        fragments=24
+        cpus=16
+        memory=4G
+        time=00:20:00
+        ;;
+    with5000)
+        samples=5000
+        fragments=40
+        cpus=16
+        memory=4G
+        time=00:30:00
+        ;;
+    with10000)
+        samples=10000
+        fragments=60
+        cpus=16
+        memory=4G
+        time=00:40:00
         ;;
     *)
         echo "Unknown preset: $preset" >&2
@@ -80,7 +108,7 @@ merge_id=$(submit merge \
     --dependency="afterok:$array_id" \
     --kill-on-invalid-dep=yes \
     --nodes=1 --ntasks=1 --cpus-per-task=1 \
-    --mem=4G --time=00:30:00 \
+    --mem=4G --time=00:10:00 \
     --output=npmp-merge-%j.out \
     merge.sbatch "$job_dir" "$fragments")
 printf 'Merge job ID: %s\n' "$merge_id"
