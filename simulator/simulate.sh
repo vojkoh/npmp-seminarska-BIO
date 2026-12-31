@@ -46,7 +46,23 @@ esac
 
 export topologies samples seed output_root
 
-sbatch \
+# sbatch --parsable returns either a job ID or job ID;cluster.
+submit() {
+    local job=$1 reply
+    local pattern='^([1-9][0-9]*)(;[[:alnum:]_.-]+)?$'
+    shift
+    if ! reply=$(sbatch --parsable "$@"); then
+        printf 'Failed to submit %s\n' "$job" >&2
+        return 1
+    fi
+    if [[ ! $reply =~ $pattern ]]; then
+        printf 'Invalid %s job ID from sbatch: %q\n' "$job" "$reply" >&2
+        return 1
+    fi
+    printf '%s\n' "${BASH_REMATCH[1]}"
+}
+
+array_id=$(submit 'simulation array' \
     --job-name="npmp-$preset" \
     --nodes=1 \
     --ntasks=1 \
@@ -55,4 +71,16 @@ sbatch \
     --mem="$memory" \
     --time="$time" \
     --output=npmp-%A_%a.out \
-    simulate.sbatch
+    simulate.sbatch)
+printf 'Simulation array ID: %s\n' "$array_id"
+
+job_dir="$output_root/job-$array_id"
+merge_id=$(submit merge \
+    --job-name="npmp-$preset-merge" \
+    --dependency="afterok:$array_id" \
+    --kill-on-invalid-dep=yes \
+    --nodes=1 --ntasks=1 --cpus-per-task=1 \
+    --mem=4G --time=00:30:00 \
+    --output=npmp-merge-%j.out \
+    merge.sbatch "$job_dir" "$fragments")
+printf 'Merge job ID: %s\n' "$merge_id"

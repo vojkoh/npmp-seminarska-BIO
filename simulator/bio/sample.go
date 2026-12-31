@@ -14,12 +14,14 @@ func GenerateParameters(count int, seed uint64) []Parameters {
 			rows[i][j] = rng.Float64()
 		}
 	}
+
 	for j := 0; j < 21; j++ {
 		permutation := rng.Perm(count)
 		for i := range rows {
 			rows[i][j] = (float64(permutation[i]+1) - rows[i][j]) / float64(count)
 		}
 	}
+
 	parameterSets := make([]Parameters, count)
 	for i, row := range rows {
 		for j := 0; j < 3; j++ {
