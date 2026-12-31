@@ -8,6 +8,9 @@ topologies=16038
 seed=0
 output_root="results/hpc/$preset"
 
+log_dir="logs/$preset"
+mkdir -p "$log_dir"
+
 case "$preset" in
     test)
         topologies=100
@@ -98,7 +101,7 @@ array_id=$(submit 'simulation array' \
     --cpus-per-task="$cpus" \
     --mem="$memory" \
     --time="$time" \
-    --output=npmp-%A_%a.out \
+    --output="$log_dir/npmp-%A_%a.out" \
     simulate.sbatch)
 printf 'Simulation array ID: %s\n' "$array_id"
 
@@ -109,6 +112,6 @@ merge_id=$(submit merge \
     --kill-on-invalid-dep=yes \
     --nodes=1 --ntasks=1 --cpus-per-task=1 \
     --mem=4G --time=00:10:00 \
-    --output=npmp-merge-%j.out \
+    --output="$log_dir/npmp-merge-%j.out" \
     merge.sbatch "$job_dir" "$fragments")
 printf 'Merge job ID: %s\n' "$merge_id"
