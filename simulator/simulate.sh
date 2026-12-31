@@ -8,9 +8,6 @@ topologies=16038
 seed=0
 output_root="results/hpc/$preset"
 
-log_dir="logs/$preset"
-mkdir -p "$log_dir"
-
 case "$preset" in
     test)
         topologies=100
@@ -92,6 +89,9 @@ submit() {
     fi
     printf '%s\n' "${BASH_REMATCH[1]}"
 }
+
+log_dir="logs/$preset"
+mkdir -p "$log_dir"
 
 array_id=$(submit 'simulation array' \
     --job-name="npmp-$preset" \
